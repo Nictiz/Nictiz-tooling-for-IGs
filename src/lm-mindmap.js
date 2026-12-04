@@ -30,7 +30,7 @@ class MindMapper {
     if (debug) fs.writeFileSync(path.join(this.outputFolder, `lm-mindmap-${model}.d2`), source);
     const renderer = new D2();
     try {
-      const compiled = await renderer.compile(source, { layout: 'dagre' });
+      const compiled = await renderer.compile(source, { layout: 'elk', scale: 1, pad: 10 });
       const svg = await renderer.render(compiled.diagram, compiled.renderOptions);
       fs.writeFileSync(path.join(this.outputFolder, `lm-mindmap-${model}.svg`), svg);
     } finally {
@@ -77,22 +77,33 @@ class MindMapper {
     select(root);
     const lines = [
       'direction: right', '',
+      'vars: {',
+      '  d2-config: {',
+      '    data: {',
+      '      elk-nodeNodeBetweenLayers: 10',
+      '      elk-edgeNodeBetweenLayers: 10',
+      '      elk-edgeEdgeBetweenLayers: 15',
+      '      elk-padding: "[top=5,left=5,bottom=5,right=5]"',
+      '    }',
+      '  }',
+      '}', '',
       'classes: {',
       '  element: {',
-      '    style.font-size: 48',
+      '    style.font-size: 13',
       '    shape: rectangle',
       '    icon.near: center-right',
       '    label.near: center-left',
-      '    height: 10',
+      '    height: 40',
       '    style.fill: "#D9EAF7"',
       '    style.stroke: "#7EA6C4"',
       '    style.border-radius: 10',
       '  }',
       '  container: {',
-      '    style.font-size: 48',
+      '    style.font-size: 13',
       '    shape: rectangle',
       '    icon.near: center-right',
       '    label.near: center-left',
+      '    height: 40',
       '    style.fill: "#D9EAF7"',
       '    style.stroke: "#356A96"',
       '    style.stroke-width: 2',
