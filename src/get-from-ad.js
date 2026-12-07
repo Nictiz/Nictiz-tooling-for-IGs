@@ -211,7 +211,7 @@ class ArtDecorDownloader {
       this.#completedRequests.add(requestKey);
       return resources;
     } catch (error) {
-      console.warn(`Couldn't download ${resourceType} from ART-DECOR, "${error.message}"`);
+      console.warn(`Couldn't download ${resourceType} from ART-DECOR with url ${url.toString()}, "${error.message}"`);
       return [];
     } finally {
       this.#pendingRequests.delete(requestKey);
