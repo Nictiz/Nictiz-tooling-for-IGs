@@ -34,6 +34,8 @@ class ArtDecorDownloader {
     this.cacheByCanonical = new Map();
     this.cacheByIdentifier = new Map();
     this.adEffectiveDates = new Map();
+    this.datasetEffectiveDates = new Map();
+    this.transactionDatasets = new Map();
     if (cacheFolder) {
       this.#loadCache();
     }
@@ -60,6 +62,7 @@ class ArtDecorDownloader {
       return [];
     }
     await this.#ensureADState("scenario");
+    await this.#ensureADState("dataset");
     const cached = this.cacheByIdentifier.get(adId);
     const resources = this.#useCachedResource(cached, "StructureDefinition");
     if (resources !== null) return resources;
@@ -106,12 +109,21 @@ class ArtDecorDownloader {
         const indexEntries = value => {
           if (!value || typeof value !== "object") return;
           const { id, effectiveDate, lastModifiedDate } = value;
+          const dates = operation === "dataset" ? this.datasetEffectiveDates : this.adEffectiveDates;
           if (id && effectiveDate && lastModifiedDate) {
             const key = `${id}/${effectiveDate}`;
-            const previous = this.adEffectiveDates.get(key);
+            const previous = dates.get(key);
             if (!previous || lastModifiedDate > previous) {
-              this.adEffectiveDates.set(key, lastModifiedDate);
+              dates.set(key, lastModifiedDate);
             }
+          }
+          if (operation === "scenario" && id && effectiveDate && value.representingTemplate) {
+            const templates = [value.representingTemplate].flat();
+            this.transactionDatasets.set(`${id}/${effectiveDate}`, templates.map(template => {
+              const { sourceDataset, sourceDatasetEffectiveDate } = template;
+              return sourceDataset && sourceDatasetEffectiveDate
+                ? `${sourceDataset}/${sourceDatasetEffectiveDate}` : null;
+            }));
           }
           for (const nested of Object.values(value)) indexEntries(nested);
         };
@@ -127,7 +139,11 @@ class ArtDecorDownloader {
   
   #useCachedResource(cached, resourceType) {
     const historyDate = cached && this.adEffectiveDates.get(cached.identifier);
-    if (cached && historyDate && cached.date === historyDate) {
+    const datasets = cached && resourceType === "StructureDefinition"
+      ? this.#getDatasetState(cached.identifier) : undefined;
+    const datasetsMatch = resourceType !== "StructureDefinition" ||
+      (datasets && JSON.stringify(cached.sourceDatasets) === JSON.stringify(datasets));
+    if (cached && historyDate && cached.date === historyDate && datasetsMatch) {
       const requestKey = `cache:${cached.filePath}`;
       if (this.#completedRequests.has(requestKey)) return [];
       try {
@@ -147,6 +163,16 @@ class ArtDecorDownloader {
       }
     }
     return null;
+  }
+
+  #getDatasetState(identifier) {
+    const identifiers = this.transactionDatasets.get(identifier);
+    // Missing metadata cannot establish that the cached model is current.
+    if (!identifiers?.length || identifiers.some(id => !id || !this.datasetEffectiveDates.has(id))) return null;
+    return [...new Set(identifiers)].sort().map(id => ({
+      identifier: id,
+      date: this.datasetEffectiveDates.get(id)
+    }));
   }
 
   /**
@@ -238,6 +264,9 @@ class ArtDecorDownloader {
     if (path.resolve(outputFile) !== filePath) fs.copyFileSync(outputFile, filePath);
 
     const cacheEntry = { filePath, resourceType: resource.resourceType, identifier, effectiveDate, date };
+    if (resource.resourceType === "StructureDefinition") {
+      cacheEntry.sourceDatasets = this.#getDatasetState(identifier);
+    }
     const previous = this.cacheByCanonical.get(resource.url);
     if (previous) this.cacheByIdentifier.delete(previous.identifier);
     this.cacheByCanonical.set(resource.url, cacheEntry);
