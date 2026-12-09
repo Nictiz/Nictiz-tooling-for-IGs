@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Command } = require('commander');
-const { D2 } = require('@d2lang/d2');
 
 function readJson(filename) {
   return JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
@@ -16,26 +15,14 @@ class MindMapper {
     this.outputFolder = outputFolder;
   }
 
-  async createMindmap(filename, { debug = false } = {}) {
+  async createMindmap(filename) {
     const definition = readJson(filename);
     const resolved = this.#resolveMapping(definition, filename);
     if (!resolved) return;
     const { model, mapping, resource } = resolved;
-    let source = this.#renderMindmap(definition, mapping, resource);
-    for (const icon of ['nl.png', 'eu.png', 'eu-nl.png']) {
-      const image = fs.readFileSync(path.join(__dirname, 'assets', icon));
-      source = source.replaceAll(`./assets/images/${icon}`, JSON.stringify(`data:image/png;base64,${image.toString('base64')}`));
-    }
+    const source = this.#renderMindmap(definition, mapping, resource);
     fs.mkdirSync(this.outputFolder, { recursive: true });
-    if (debug) fs.writeFileSync(path.join(this.outputFolder, `lm-mindmap-${model}.d2`), source);
-    const renderer = new D2();
-    try {
-      const compiled = await renderer.compile(source, { layout: 'elk', scale: 1, pad: 10 });
-      const svg = await renderer.render(compiled.diagram, compiled.renderOptions);
-      fs.writeFileSync(path.join(this.outputFolder, `lm-mindmap-${model}.svg`), svg);
-    } finally {
-      await renderer.dispose();
-    }
+    fs.writeFileSync(path.join(this.outputFolder, `lm-mindmap-${model}.puml`), source);
   }
 
   #loadRequirements(directory) {
@@ -76,45 +63,34 @@ class MindMapper {
     }
     select(root);
     const lines = [
-      'direction: right', '',
-      'vars: {',
-      '  d2-config: {',
-      '    data: {',
-      '      elk-nodeNodeBetweenLayers: 10',
-      '      elk-edgeNodeBetweenLayers: 10',
-      '      elk-edgeEdgeBetweenLayers: 15',
-      '      elk-padding: "[top=5,left=5,bottom=5,right=5]"',
-      '    }',
+      '@startmindmap',
+      ...['nl', 'eu', 'eu-nl'].flatMap(icon => {
+        const image = fs.readFileSync(path.join(__dirname, 'assets', `${icon}.png`));
+        return [
+          `!function $icon_${icon.replace('-', '_')}()`,
+          `!return "<img:data:image/png;base64,${image.toString('base64')}{scale=0.25}>"`,
+          '!endfunction'
+        ];
+      }),
+      '<style>',
+      'mindmapDiagram {',
+      '  node {',
+      '    FontSize 12',
+      '    BackgroundColor #D9EAF7',
+      '    LineColor #7EA6C4',
+      '    RoundCorner 10',
       '  }',
-      '}', '',
-      'classes: {',
-      '  element: {',
-      '    style.font-size: 13',
-      '    shape: rectangle',
-      '    icon.near: center-right',
-      '    label.near: center-left',
-      '    height: 40',
-      '    style.fill: "#D9EAF7"',
-      '    style.stroke: "#7EA6C4"',
-      '    style.border-radius: 10',
+      '  .container {',
+      '    LineColor #356A96',
+      '    LineThickness 2',
       '  }',
-      '  container: {',
-      '    style.font-size: 13',
-      '    shape: rectangle',
-      '    icon.near: center-right',
-      '    label.near: center-left',
-      '    height: 40',
-      '    style.fill: "#D9EAF7"',
-      '    style.stroke: "#356A96"',
-      '    style.stroke-width: 2',
-      '    style.bold: true',
-      '  }',
-      '}', ''
+      '}',
+      '</style>'
     ];
-    const connections = [];
-    const usedIds = new Set();
-    const markdownEscape = value => value.replace(/[\\`*_{}\[\]<>|]/g, '\\$&').replace(/[\r\n]/g, ' ');
-    function render(node, parentId, left = false) {
+    const escape = value => Array.from(value.replace(/[\r\n]/g, ' '), character =>
+      '~*_/[]<>#=|"-;\\'.includes(character)
+        ? `<U+${character.codePointAt(0).toString(16).padStart(4, '0')}>` : character).join('');
+    function render(node, depth = 1, left = false) {
       const languages = new Set();
       for (const item of node.mappings) {
         const statement = statements.get(item.map);
@@ -123,32 +99,26 @@ class MindMapper {
         if (origin) languages.add(origin);
       }
       const name = node.element.path.split('.').at(-1);
-      const baseId = name.replace(/[^a-zA-Z0-9]/g, '') || 'element';
-      let id = baseId;
-      let suffix = 2;
-      while (usedIds.has(id)) id = `${baseId}_${suffix++}`;
-      usedIds.add(id);
       const types = [...new Set((node.element.type || [])
         .map(type => type.code)
         .filter(Boolean)
         .filter(code => code.toLowerCase() !== 'base')
         .map(code => URL.canParse(code) ? 'Reference' : code))];
-      lines.push(`${id}: |md`, `**${markdownEscape(name)}**${types.length ? '  ' : ''}`);
-      if (types.length) lines.push(types.map(type => `\`${type.replace(/`/g, '')}\``).join(', '));
-      lines.push('| {', `  class: ${types.length ? 'element' : 'container'}`);
-      if (!parentId) lines.push('  shape: circle');
-      if (languages.size) {
-        const icon = languages.size > 1 ? 'eu-nl' : [...languages][0].toLowerCase();
-        lines.push(`  icon: ./assets/images/${icon}.png`);
+      const icon = languages.size > 1 ? 'eu-nl' : [...languages][0]?.toLowerCase();
+      let label = `**${escape(name)}**`;
+      if (icon) {
+        label += ` $icon_${icon.replace('-', '_')}()`;
       }
-      lines.push('}', '');
-      if (parentId) connections.push(left ? `${id} -- ${parentId}` : `${parentId} -- ${id}`);
+      if (types.length) label += '\n' + types.map(type => `""${escape(type)}""`).join(', ');
+      const prefix = (left ? '-' : '+').repeat(depth);
+      const stereotype = types.length ? '' : ' <<container>>';
+      lines.push(`${prefix} ${label.replace(/\n/g, '\\n')}${stereotype}`);
       for (const [index, child] of node.children.entries()) {
-        render(child, id, parentId ? left : index < Math.floor(node.children.length / 2));
+        render(child, depth + 1, depth === 1 ? index < Math.floor(node.children.length / 2) : left);
       }
     }
     render(root);
-    return [...lines, ...connections, ''].join('\n');
+    return [...lines, '@endmindmap', ''].join('\n');
   }
 
   #resolveMapping(definition, filename) {
@@ -169,16 +139,15 @@ class MindMapper {
 async function main() {
   const program = new Command()
     .name('lm-mindmap')
-    .description('Create D2 mindmaps and render SVGs for logical model mappings to Requirements statements.')
+    .description('Create PlantUML mindmap source for logical model mappings to Requirements statements.')
     .argument('<structures...>', 'FHIR StructureDefinition JSON files')
     .requiredOption('--requirements <directory>', 'Folder containing Requirements JSON resources (searched recursively)')
-    .requiredOption('--output-folder <directory>', 'Folder for generated SVG files')
-    .option('--debug', 'Also save the D2 source alongside the SVG')
+    .requiredOption('--output-folder <directory>', 'Folder for generated PlantUML files')
     .parse();
   const options = program.opts();
   const mapper = new MindMapper(options.requirements, options.outputFolder);
   for (const filename of program.args) {
-    await mapper.createMindmap(filename, { debug: options.debug });
+    await mapper.createMindmap(filename);
   }
 }
 
