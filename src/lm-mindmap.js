@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { Command } = require('commander');
+const { Command, InvalidArgumentError } = require('commander');
 
 function readJson(filename) {
   return JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
@@ -136,17 +136,39 @@ class MindMapper {
   }
 }
 
+/** Expand input patterns into sorted absolute file paths. */
+function expandStructureInput(input) {
+  const absolute = path.resolve(input);
+  if (fs.existsSync(absolute)) {
+    if (!fs.statSync(absolute).isFile()) throw new Error(`Expected an input StructureDefinition file: ${input}`);
+    return [absolute];
+  }
+  // Node glob patterns use forward slashes, including on Windows.
+  const pattern = path.sep === '\\' ? absolute.replaceAll('\\', '/') : absolute;
+  const matches = fs.globSync(pattern)
+    .filter(filename => fs.statSync(filename).isFile())
+    .map(filename => path.resolve(filename));
+  if (!matches.length) throw new Error(`No input StructureDefinition files match: ${input}`);
+  return [...new Set(matches)].sort();
+}
+
 async function main() {
   const program = new Command()
     .name('lm-mindmap')
     .description('Create PlantUML mindmap source for logical model mappings to Requirements statements.')
-    .argument('<structures...>', 'FHIR StructureDefinition JSON files')
+    .argument('<structures...>', 'FHIR StructureDefinition JSON files or wildcard patterns (*, ?, **)', (input, files = []) => {
+      try {
+        return [...new Set([...files, ...expandStructureInput(input)])];
+      } catch (error) {
+        throw new InvalidArgumentError(`Cannot access input StructureDefinition file ${input}: ${error.message}`);
+      }
+    })
     .requiredOption('--requirements <directory>', 'Folder containing Requirements JSON resources (searched recursively)')
     .requiredOption('--output-folder <directory>', 'Folder for generated PlantUML files')
     .parse();
   const options = program.opts();
   const mapper = new MindMapper(options.requirements, options.outputFolder);
-  for (const filename of program.args) {
+  for (const filename of program.processedArgs[0]) {
     await mapper.createMindmap(filename);
   }
 }
