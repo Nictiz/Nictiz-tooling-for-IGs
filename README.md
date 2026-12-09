@@ -20,15 +20,17 @@ This will put a folder called `node_modules` in your repo. Make sure to put it i
 
 # Tools
 ## lm-mindmap
-Creates a D2 diagram and renders it to SVG for each logical model with a mapping to a Requirements resource, using `@d2lang/d2`.
+Creates PlantUML mindmap source for each logical model with a mapping to a Requirements resource. No renderer is required.
 
     lm-mindmap <StructureDefinition.json> [more-files.json ...] --requirements <folder> --output-folder <folder>
 
-Add `--debug` to also save `lm-mindmap-<model name>.d2` alongside the SVG. Images are embedded as data URLs in both D2 and SVG output.
+Inputs also accept wildcard patterns (`*`, `?`, `**`), for example `lm-mindmap "input/**/StructureDefinition-*.json" --requirements requirements --output-folder output`. Quote patterns to let the script expand them. Overlapping inputs are processed once; unmatched patterns produce an error.
+
+The script writes only `lm-mindmap-<model name>.puml`; `--debug` is no longer needed or supported. Images are embedded as data URLs.
 
 The requirements folder is searched recursively for JSON Requirements resources. Models must have a name starting with `LogicalModel` and a root mapping identity starting with `requirements-<model name>`. The mapping URI selects the Requirements resource by its canonical URL. Missing Requirements resources produce a warning and the next model is processed.
 
-Output files are named `lm-mindmap-<model name>.svg`. D2 source is compiled in memory. The diagram includes the snapshot root, mapped elements, and their ancestors. Node names use the final path segment in bold, followed by all `type.code` values. Nodes without types or with type `Base` use the `container` class. Statement labels starting with `NL` or `EU` select `nl.png` or `eu.png`; nodes mapped to both use `eu-nl.png`. Bundled icons are embedded as data URLs; no separate output image files are needed. Existing output files with the same name are overwritten.
+The diagram includes the snapshot root, mapped elements, and their ancestors. Half the root branches extend left and the rest right, with descendants kept on the same side. Node names use the final path segment in bold, followed by their types. URL-valued type codes display as `Reference`. Nodes without types or with type `Base` use the `container` style without a type label. Statement labels starting with `NL` or `EU` select `nl.png` or `eu.png`; nodes mapped to both use `eu-nl.png`. Bundled icons are embedded as data URLs; no separate output image files are needed. Existing output files with the same name are overwritten.
 
 ## excel-to-artifacts
 Converts Excel files for concept and requirements documentation to content that can be published in the IG:
