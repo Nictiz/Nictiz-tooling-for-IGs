@@ -508,6 +508,12 @@ class Comparator {
         continue;
       }
       if (profileValue === modelValue) continue;
+      if (property === "valueSet" && typeof profileValue === "string" && typeof modelValue === "string") {
+        const [profileCanonical, profileVersion] = profileValue.split("|");
+        const [modelCanonical, modelVersion] = modelValue.split("|");
+        if (profileCanonical === modelCanonical &&
+            (profileVersion === undefined || modelVersion === undefined || profileVersion === modelVersion)) continue;
+      }
       if (expectedValues.length > 0) {
         result.suppressedCount += 1;
         continue;
