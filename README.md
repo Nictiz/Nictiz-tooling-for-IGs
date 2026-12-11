@@ -110,21 +110,34 @@ Usage:
 
     Options:
     --rebased-profiles <directory>  When given, create rebased profiles (af if their base definition was the related profile) in the specified directory.
-    --csv-reports <directory>       When given, create difference reports in CSV format in the specified directory. Reports use the configured base language and retain notes for all configured languages.
+    --csv-reports <directory>       Create CSV reports of the differences in the given directory. These files can be opened as a spreadsheet to add/edit notes about the identified differences. For this reason, they should be added to git.
+                                    They can be used in the IG by using the csv-to-mapping-xml tool.
+                                    Note: when CSV files are present in the folder, they will be checked to see if they still in sync with the profiles. If not the script will fail.
     --validator-jar <path>          Validator JAR (default: ../validator_cli.jar relative to the working directory)
     --snapshot-cache <directory>    Enable input profile snapshot caching in this directory
     --package-cache <directory>     FHIR package cache (default: "C:\\Users\\edelman_nict1\\.fhir\\packages")
-    --ig <directory>                Additional folder for snapshot generation (repeatable). By default, the input folders are included. (default: [])
+    --ig <directory>                Additional dependency folder for snapshot generation (repeatable). By default, the folders where the input files reside are included, and dependencies are read from sushi-config.yaml. (default: [])
     -h, --help                      display help for command
 
-When creating CSV reports, the assumption is that they will be added to git; notes columns document these changes in every configured language. `IgConfig` reads `parameters.i18n-default-lang` and `parameters.i18n-lang` from `sushi-config.yaml`. Column titles and difference text use the base language; each notes title uses its own language and a `(language)` suffix. Reports use filenames `map-<source>-<target>.csv`. On subsequent runs, the script will detect if the content of these CSV files is out of date. These CSV files can be edited and visualized using the csv-to-mapping tool from this repo. Complete difference templates live under `difference.*` keys in `src/translations/<language>.po`, with `{source}` and `{target}` placeholders (`{target}` only for new extensions). The same templates format and parse reports. Missing translations fall back to English; invalid templates and unrecognized or ambiguous difference text raise errors. Values such as identifiers and URLs are preserved verbatim.
+When creating CSV reports, the output will be in the same language as the IG (determined by the `i18n-default-lang` setting in `sushi-config.yaml`). For the "notes" column, additional columns will be added for each additional language defined using `i18n-lang` setting. So when "nl" is the base language and "en" is defined as an additional language, a "notes" column will be generated for both languages. See the documentation on the csv-to-mapping-xml tool for more info.
 
-The last options all relate to snapshot generation. If the script needs to generate snapshots, it is strongly encouraged to use the `--snapshot-cache` option as this is a computationally expensive operation. A good folder in a typical IG repository would be to create a sub folder in the `temp` folder for this.
+The last options all relate to snapshot generation. If the script needs to generate snapshots, it is strongly encouraged to use the `--snapshot-cache` option as this is a computationally expensive operation. A good folder for the snapshot cache in a typical IG repository would be to create a sub folder in the `temp` folder for this.
 
-## csv-to-mapping
-Generate XHTML mapping tables in the format of the eu-core guides from a CSV file.
+## csv-to-mapping-xml
+Generate XHTML mapping tables in the format of the eu-core guides (see [here](https://hl7.eu/fhir/base/2.0.1/map-ehdsaddress.html) for example) from a CSV file.
 
-    csv-to-mapping <inputFolder>/*.csv --outputFolder <outputFolder>
+Usage:
+
+    Usage: csv-to-mapping-xml [options] <csvFiles...>
+
+    Create XHTML mapping tables from CSV files.
+
+    Arguments:
+    csvFiles                    CSV files or wildcard patterns (*, ?, **) to convert
+
+    Options:
+    --outputFolder <directory>  Destination for mapping XML files
+    -h, --help                  display help for command
 
 The recommended use case is to not add the resulting XML files to git, but to generate them on the fly and use the CSV files as the single source of truth. To do so:
 
@@ -134,11 +147,15 @@ The recommended use case is to not add the resulting XML files to git, but to ge
 As for the CSV format:
 
 * The first two lines must each contain a Markdown link, `[DisplayName](https://canonical-url)`, identifying the source and target artifacts.
-* The third record supplies group headers: each nonempty cell starts a new group, spanning subsequent empty cells until the next group or the end of the columns. The first cell must name a group. Group names matching the source or target display name link to that artifact, including local URL conversion.
-* The fourth record supplies the actual column headers. Adjacent columns ending in `(en)` and `(nl)` form one bilingual column (in either order); each output selects its language and removes the suffix. All other columns appear in both outputs.
-* Data starts in the fifth record.
+* The third line supplies group headers. Normally the name of the source artifact, "Relationship" and the name of the target artifact, but the script is flexible in this regard; each column that contains text starts a new group, spanning subsequent empty column until a new group is started. Group names matching the source or target display name link to that artifact, including local URL conversion.
+* The fourth line supplies the actual column headers (but see the remark about translations below).
+* Data starts on the fifth line.
 
-Languages are read through `IgConfig` from `parameters.i18n-default-lang` (required CSV source language) and `parameters.i18n-lang` (one translation language or a list) in `sushi-config.yaml`. Each CSV produces `<name>-<language>.xml` for the source and every distinct translation language. Adjacent columns tagged with different language codes, such as `(nl)`, `(en)` and `(fr)`, within one group form language variants of a column. The matching variant is used directly; otherwise the source-language variant is translated. Shared column headers and cells use bundled `src/translations/csv-to-mapping-xml.<language>.po` catalogs, whose `X-Source-Language` metadata must match the configured source language. The bundled English catalog translates Dutch `msgid` values to English `msgstr` values. Translations match entire headers or cells; missing catalogs, missing entries, or empty translations keep the original text. Explicit language columns are used as supplied.
+The script will output one file for each language of the ig, as set by `sushi-config.yaml`, with the language tag appended to the file name. Translations work in the following way:
+
+* It is assumed that the input CSV is in the language defined by the `i18n-default-lang` parameter.
+* For each additional language, an attempt is made to translate the content using the built in `.po` file for this script (this works for predetermined data). If no translation is available the original input is used (which works well for data that shouldn't be translated).
+* For free-format data, the same column can be repeated with the language tag in parentheses appended to the column title. The script will output only the column appropriate for the language. E.g. if the input contains a column "Notes (en)" and then "Opmerkingen (nl)", the first one will be used for the English output and the second one for the Dutch output.
 
 Both header rows are written to the XML table. Quoted commas, escaped quotes, multiline cells, and UTF-8 are supported. Lines beginning with `* ` or `- ` render as HTML bullet lists; other cell content is escaped text with line breaks. Every column named `Element` will be rendered as links to the source artifact. Other columns render as text; general Markdown and raw HTML are not interpreted.
 

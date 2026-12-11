@@ -3,7 +3,7 @@
   "version": "0.3.2",
   "description": "Tools for working with IGs within Nictiz",
   "bin": {
-    "csv-to-mapping": "src/csv-to-mapping-xml.js",
+    "csv-to-mapping-xml": "src/csv-to-mapping-xml.js",
     "excel-to-artifacts": "src/excel-to-artifacts.js",
     "get-from-ad": "src/get-from-ad.js",
     "sync-profiles": "src/sync-profiles.js",

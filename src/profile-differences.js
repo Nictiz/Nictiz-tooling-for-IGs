@@ -930,11 +930,11 @@ if (require.main === module) {
       }
     })
     .option('--rebased-profiles <directory>', 'When given, create rebased profiles (af if their base definition was the related profile) in the specified directory.')
-    .option('--csv-reports <directory>', 'Create CSV reports in the configured base language, retaining notes for every configured language.')
+    .option('--csv-reports <directory>', 'Create CSV reports of the differences in the given directory. These files can be opened as a spreadsheet to add/edit notes about the identified differences. For this reason, they should be added to git. They can be used in the IG by using the csv-to-mapping-xml tool.\nNote: when CSV files are present in the folder, they will be checked to see if they still in sync with the profiles. If not the script will fail.')
     .option('--validator-jar <path>', 'Validator JAR (default: ../validator_cli.jar relative to the working directory)')
     .option('--snapshot-cache <directory>', 'Enable input profile snapshot caching in this directory')
     .option('--package-cache <directory>', 'FHIR package cache', path.join(homedir(), '.fhir', 'packages'))
-    .option('--ig <directory>', 'Additional folder for snapshot generation (repeatable). By default, the input folders are included.', (value, previous) => {
+    .option('--ig <directory>', 'Additional dependency folder for snapshot generation (repeatable). By default, the folders where the input files reside are included, and dependencies are read from sushi-config.yaml.', (value, previous) => {
       const directory = path.resolve(value);
       try {
         if (!fs.statSync(directory).isDirectory()) throw new Error('Expected a directory');
