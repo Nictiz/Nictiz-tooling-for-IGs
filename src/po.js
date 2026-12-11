@@ -1,4 +1,7 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
 // PO quoted strings use the same common escapes as JSON, plus octal escapes.
 function decodePoString(token) {
     if (!token.startsWith('"') || !token.endsWith('"')) {
@@ -92,4 +95,15 @@ function translationFor(entry) {
     return '';
 }
 
-module.exports = { parsePo, translationFor };
+const catalogs = new Map();
+function loadCatalog(filename) {
+    const key = path.resolve(filename);
+    if (!catalogs.has(key)) {
+        catalogs.set(key, new Map(fs.existsSync(key) ? parsePo(fs.readFileSync(key, 'utf8'))
+            .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
+            .map(entry => [entry.msgid, translationFor(entry) || entry.msgid]) : []));
+    }
+    return catalogs.get(key);
+}
+
+module.exports = { parsePo, translationFor, loadCatalog };

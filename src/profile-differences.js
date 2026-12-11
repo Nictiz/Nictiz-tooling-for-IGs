@@ -5,25 +5,65 @@ const path = require('node:path');
 const { homedir } = require('node:os');
 const { isDeepStrictEqual } = require('node:util');
 const commander= require('commander');
-const { parsePo, translationFor } = require('./po');
+const { loadCatalog } = require('./po');
 const { ProfileSnapshotCache, ValidatorSnapshotGenerator, hasSnapshot } = require('./profile-snapshot-cache');
 const { IgConfig } = require('./ig-config');
 
-const catalogs = new Map([['en', new Map()]]);
-function catalog(language) {
-  if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) throw new Error(`Invalid language code: ${language}`);
-  if (!catalogs.has(language)) {
-    const filename = path.join(__dirname, 'translations', `${language}.po`);
-    if (!fs.existsSync(filename)) throw new Error(`Unsupported report language: ${language}`);
-    catalogs.set(language, new Map(parsePo(fs.readFileSync(filename, 'utf8'))
-      .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
-      .map(entry => [entry.msgid, translationFor(entry) || entry.msgid])));
+
+class ComparisonReportI18n {
+  static #defaultTemplates = new Map([
+    ['cardinality', '* Cardinality: {source} versus {target}'],
+    ['valueSet', '* ValueSet: {source} versus {target}'],
+    ['bindingStrength', '* Binding strength: {source} versus {target}'],
+    ['new extension', '* New extension: {target}'],
+  ]);
+
+  constructor(parameters) {
+    this.base = parameters['i18n-default-lang'];
+    const additional = parameters['i18n-lang'] ?? [];
+    this.languages = [...new Set([this.base, ...(Array.isArray(additional) ? additional : [additional])])];
+    for (const language of this.languages) {
+      if (typeof language !== 'string' || !/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) {
+        throw new Error('Expected language tags in parameters.i18n-default-lang and parameters.i18n-lang');
+      }
+    }
+    this.templates = new Map([...ComparisonReportI18n.#defaultTemplates].map(([key, fallback]) => {
+      const template = this.translate(`difference.${key}`, this.base, fallback);
+      const fields = [...template.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]);
+      const expected = key === 'new extension' ? ['target'] : ['source', 'target'];
+      if (/[\r\n]/.test(template) || fields.length !== expected.length || expected.some(field => fields.filter(item => item === field).length !== 1)) {
+        throw new Error(`Invalid difference template: ${key}`);
+      }
+      const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = template.split(/\{(?:source|target)\}/).map(escape).join('(.*?)');
+      return [key, { template, fields, pattern: new RegExp(`^${pattern}$`) }];
+    }));
   }
-  return catalogs.get(language);
-}
-function translator(language) {
-  const entries = catalog(language);
-  return value => entries.get(value) ?? value;
+
+  translate(value, language = this.base, fallback = value) {
+    return loadCatalog(path.join(__dirname, 'translations', `${language}.po`)).get(value) || fallback;
+  }
+
+  format(difference) {
+    const template = this.templates.get(difference.key);
+    if (!template) throw new Error(`Unsupported report difference: ${difference.key}`);
+    const text = template.template.replace(/\{(source|target)\}/g, (_, field) => difference[field]);
+    const parsed = this.parse(text);
+    if (parsed.key !== difference.key || parsed.source !== difference.source || parsed.target !== difference.target) {
+      throw new Error(`Ambiguous report difference: ${text}`);
+    }
+    return text;
+  }
+
+  parse(text) {
+    const matches = [];
+    for (const [key, { fields, pattern }] of this.templates) {
+      const match = pattern.exec(text);
+      if (match) matches.push({ key, source: '', target: '', ...Object.fromEntries(fields.map((field, index) => [field, match[index + 1]])) });
+    }
+    if (matches.length !== 1) throw new Error(`Unsupported or ambiguous report difference: ${text}`);
+    return matches[0];
+  }
 }
 
 const PROFILE_EXTENSIONS = new Set([
@@ -45,20 +85,15 @@ function readJson(filename) {
  *
  * The first two CSV records each contain one Markdown profile link. The third
  * is a grouping row with profile names and Differential, followed by
- * Element,Differences,Element,Notes. Each subsequent record represents one
- * element, with a multiline Markdown bullet list and a Markdown note.
+ * localized element/difference headers and one notes column per configured language.
+ * Each subsequent record contains difference bullets in the base language.
  */
 class ProfileComparisonReport {
   static Difference = class Difference {
-    static #labels = new Map([
-      ['cardinality', 'Cardinality'],
-      ['valueSet', 'ValueSet'],
-      ['bindingStrength', 'Binding strength'],
-      ['new extension', 'New extension'],
-    ]);
+    static #keys = new Set(['cardinality', 'valueSet', 'bindingStrength', 'new extension']);
 
     constructor(key, source, target) {
-      if (!Difference.#labels.has(key)) throw new Error(`Unsupported report difference: ${key}`);
+      if (!Difference.#keys.has(key)) throw new Error(`Unsupported report difference: ${key}`);
       if (typeof source !== 'string' || typeof target !== 'string') {
         throw new Error('Difference source and target must be strings');
       }
@@ -73,37 +108,25 @@ class ProfileComparisonReport {
       this.target = target;
     }
 
-    toMarkdown(language = 'en') {
-      const t = translator(language);
-      if (this.key === 'new extension') return `* ${t('New extension')}: ${this.target}`;
-      return `* ${t(Difference.#labels.get(this.key))}: ${this.source} ${t('versus')} ${this.target}`;
+    toMarkdown(language) {
+      return language.format(this);
     }
 
-    static fromMarkdown(markdown, language = 'en') {
-      const t = translator(language);
-      const prefix = `* ${t('New extension')}: `;
-      if (markdown.startsWith(prefix)) {
-        return new Difference('new extension', '', markdown.slice(prefix.length));
-      }
-      const parts = /^\* ([^:]+): (.*)$/.exec(markdown);
-      const separator = ` ${t('versus')} `;
-      const position = parts ? parts[2].indexOf(separator) : -1;
-      const match = position < 0 ? null : [markdown, parts[1], parts[2].slice(0, position), parts[2].slice(position + separator.length)];
-      const key = match && [...Difference.#labels].find(([, label]) => t(label) === match[1])?.[0];
-      if (!key) throw new Error(`Unsupported report difference: ${markdown}`);
-      return new Difference(key, match[2], match[3]);
+    static fromMarkdown(markdown, language) {
+      const { key, source, target } = language.parse(markdown);
+      return new Difference(key, source, target);
     }
   };
 
   static ReportElement = class ReportElement {
-    constructor(sourcePath, differences = [], note = '', targetPath = sourcePath) {
-      if (typeof sourcePath !== 'string' || typeof targetPath !== 'string' || typeof note !== 'string' || !Array.isArray(differences)) {
-        throw new Error('Report elements require a string path, an array of differences, and a string note');
+    constructor(sourcePath, differences = [], notes = {}, targetPath = sourcePath) {
+      if (typeof sourcePath !== 'string' || typeof targetPath !== 'string' || !Array.isArray(differences) || !notes || typeof notes !== 'object' || Array.isArray(notes) || Object.values(notes).some(note => typeof note !== 'string')) {
+        throw new Error('Report elements require a string path, an array of differences, and string notes by language');
       }
       this.sourcePath = sourcePath;
       this.targetPath = targetPath;
       this.differences = [];
-      this.note = note;
+      this.notes = notes;
       for (const difference of differences) {
         if (!(difference instanceof ProfileComparisonReport.Difference)) {
           throw new Error('Report element differences must be Difference instances');
@@ -126,9 +149,8 @@ class ProfileComparisonReport {
     }
   };
 
-  constructor(language = 'en') {
-    catalog(language);
-    this.language = language;
+  constructor(parameters = new IgConfig().parameters) {
+    this.language = new ComparisonReportI18n(parameters);
     this.filePath = null;
     this.profileName = null;
     this.profileCanonical = null;
@@ -137,8 +159,8 @@ class ProfileComparisonReport {
     this.elements = [];
   }
 
-  static fromFileIfExists(filePath, language = 'en') {
-    const report = new this(language);
+  static fromFileIfExists(filePath, parameters) {
+    const report = new this(parameters);
     report.filePath = filePath;
     if (fs.existsSync(filePath)) {
       report.load(filePath);
@@ -161,16 +183,17 @@ class ProfileComparisonReport {
     if (rows.length < 4) throw new Error('Report requires two profile links, a grouping row, and a header row');
     [this.profileName, this.profileCanonical] = ProfileComparisonReport.#readLink(rows[0]);
     [this.referencedProfileName, this.referencedProfileCanonical] = ProfileComparisonReport.#readLink(rows[1]);
-    if (!isDeepStrictEqual(rows[2], [this.profileName, translator(this.language)('Differential'), this.referencedProfileName, ''])) {
+    if (!isDeepStrictEqual(rows[2], this.groupHeaders())) {
       throw new Error('Expected report grouping header: source profile,Differential,output profile');
     }
-    if (!isDeepStrictEqual(rows[3], ['Element', 'Differences', 'Element', 'Notes'].map(translator(this.language)))) {
-      throw new Error('Expected report header: Element,Differences,Element,Notes');
+    if (!isDeepStrictEqual(rows[3], this.headers())) {
+      throw new Error(`Expected report header: ${this.headers().join(',')}`);
     }
     this.elements = rows.slice(4).map((row, index) => {
-      if (row.length !== 4) throw new Error(`Report record ${index + 5} must have four columns`);
+      if (row.length !== this.headers().length) throw new Error(`Report record ${index + 5} must have ${this.headers().length} columns`);
       const differences = row[1] ? row[1].split(/\r?\n/).map(line => ProfileComparisonReport.Difference.fromMarkdown(line, this.language)) : [];
-      return new ProfileComparisonReport.ReportElement(row[0], differences, row[3], row[2]);
+      return new ProfileComparisonReport.ReportElement(row[0], differences,
+        Object.fromEntries(this.language.languages.map((language, index) => [language, row[index + 3]])), row[2]);
     });
   }
 
@@ -178,7 +201,7 @@ class ProfileComparisonReport {
   addDifference(element, property, source, target, targetPath = element) {
     let entry = this.elements.find(item => item.sourcePath === element);
     if (!entry) {
-      entry = new ProfileComparisonReport.ReportElement(element, [], '', targetPath);
+      entry = new ProfileComparisonReport.ReportElement(element, [], Object.fromEntries(this.language.languages.map(language => [language, ''])), targetPath);
       entry.addDifference(property, source, target);
       this.elements.push(entry);
       return;
@@ -191,16 +214,25 @@ class ProfileComparisonReport {
     const rows = [
       [ProfileComparisonReport.#link(this.profileName, this.profileCanonical)],
       [ProfileComparisonReport.#link(this.referencedProfileName, this.referencedProfileCanonical)],
-      [this.profileName, translator(this.language)('Differential'), this.referencedProfileName, ''],
-      ['Element', 'Differences', 'Element', 'Notes'].map(translator(this.language)),
-      ...this.elements.map(({ sourcePath, differences, targetPath, note }) => [
+      this.groupHeaders(),
+      this.headers(),
+      ...this.elements.map(({ sourcePath, differences, targetPath, notes }) => [
         sourcePath,
         differences.map(difference => difference.toMarkdown(this.language)).join('\n'),
         targetPath,
-        note,
+        ...this.language.languages.map(language => notes[language] || ''),
       ]),
     ];
     return rows.map(row => row.map(ProfileComparisonReport.#quote).join(',')).join('\r\n') + '\r\n';
+  }
+
+  headers() {
+    return ['Element', 'Differences', 'Element'].map(value => this.language.translate(value))
+      .concat(this.language.languages.map(language => `${this.language.translate('Notes', language)} (${language})`));
+  }
+
+  groupHeaders() {
+    return [this.profileName, this.language.translate('Differential'), this.referencedProfileName, ...this.language.languages.map(() => '')];
   }
 
   static #link(name, canonical) {
@@ -815,9 +847,8 @@ function run(inputs, options) {
   inputs = [...new Set(inputs)];
   const rebasedProfiles = options.rebasedProfiles ? path.resolve(options.rebasedProfiles) : undefined;
   const csvReports = options.csvReports ? path.resolve(options.csvReports) : undefined;
-  const languages = [...new Set(options.language || ['en'])];
-  languages.forEach(catalog);
-  const packages = new IgConfig().formattedDependencies;
+  const config = new IgConfig();
+  const packages = config.formattedDependencies;
   const fhirPackage = new FhirPackage(packages, options.packageCache, options.validatorJar);
   let written = 0;
   const destinations = new Set();
@@ -843,14 +874,7 @@ function run(inputs, options) {
     try {
       if (cached.error) throw cached.error;
       const input = cached.profile;
-      const reports = [];
-      let report = null;
-      if (csvReports) {
-        for (const language of languages) {
-          reports.push(new ProfileComparisonReport(language));
-        }
-        report = reports[0];
-      }
+      const report = csvReports ? new ProfileComparisonReport(config.parameters) : null;
       const diffBuilder = new DiffBuilder(input, fhirPackage, report);
       const result = diffBuilder.rebase();
 
@@ -869,20 +893,16 @@ function run(inputs, options) {
         written++;
       }
       if (csvReports) {
-        for (const localized of reports) {
-          const name = `map-${report.profileName}-${report.referencedProfileName}-${localized.language}.csv`;
-          if (/[<>:"/\\|?*\x00-\x1f]/.test(name)) throw new Error(`Invalid report filename: ${name}`);
-          const target = path.join(csvReports, name);
-          if (destinations.has(target)) throw new Error(`Duplicate output filename: ${target}`);
-          destinations.add(target);
-          const previous = [target, path.join(csvReports, `${path.parse(filename).name}-${localized.language}.csv`)];
-          if (localized.language === 'en') previous.push(path.join(csvReports, `${path.parse(filename).name}.csv`));
-          const existing = previous.find(file => fs.existsSync(file));
-          if (existing) localized.load(existing);
-          localized.filePath = target;
-          if (existing || localized !== report) new DiffBuilder(input, fhirPackage, localized).rebase();
-          localized.save();
-        }
+        const name = `map-${report.profileName}-${report.referencedProfileName}.csv`;
+        if (/[<>:"/\\|?*\x00-\x1f]/.test(name)) throw new Error(`Invalid report filename: ${name}`);
+        const target = path.join(csvReports, name);
+        if (destinations.has(target)) throw new Error(`Duplicate output filename: ${target}`);
+        destinations.add(target);
+        const existing = fs.existsSync(target);
+        if (existing) report.load(target);
+        report.filePath = target;
+        if (existing) new DiffBuilder(input, fhirPackage, report).rebase();
+        report.save();
       }
 
       const skipped = unmatched.length
@@ -909,8 +929,7 @@ if (require.main === module) {
       }
     })
     .option('--rebased-profiles <directory>', 'When given, create rebased profiles (af if their base definition was the related profile) in the specified directory.')
-    .option('--csv-reports <directory>', 'When given, create difference reports in CSV format in the specified directory. Existing CSV files will be overwritten, but manually added notes in the "Notes" column are retained.')
-    .option('--language <language>', 'Report language (repeatable; built in: en, nl; default: en)', (value, previous = []) => [...previous, value])
+    .option('--csv-reports <directory>', 'Create CSV reports in the configured base language, retaining notes for every configured language.')
     .option('--validator-jar <path>', 'Validator JAR (default: ../validator_cli.jar relative to the working directory)')
     .option('--snapshot-cache <directory>', 'Enable input profile snapshot caching in this directory')
     .option('--package-cache <directory>', 'FHIR package cache', path.join(homedir(), '.fhir', 'packages'))
@@ -933,4 +952,4 @@ if (require.main === module) {
   commander.program.parse();
 }
 
-module.exports = { DiffBuilder, FhirPackage, ProfileComparisonReport, expandProfileInput };
+module.exports = { DiffBuilder, FhirPackage, ProfileComparisonReport, ComparisonReportI18n, expandProfileInput };

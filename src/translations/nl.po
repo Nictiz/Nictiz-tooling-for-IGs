@@ -24,3 +24,15 @@ msgstr "Nieuwe extensie"
 
 msgid "versus"
 msgstr "versus"
+
+msgid "difference.cardinality"
+msgstr "* Kardinaliteit: {source} versus {target}"
+
+msgid "difference.valueSet"
+msgstr "* Waardelijst: {source} versus {target}"
+
+msgid "difference.bindingStrength"
+msgstr "* Bindingssterkte: {source} versus {target}"
+
+msgid "difference.new extension"
+msgstr "* Nieuwe extensie: {target}"

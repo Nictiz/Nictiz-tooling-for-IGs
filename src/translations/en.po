@@ -1,0 +1,23 @@
+msgid "Element"
+msgstr "Element"
+
+msgid "Differential"
+msgstr "Differential"
+
+msgid "Differences"
+msgstr "Differences"
+
+msgid "Notes"
+msgstr "Notes"
+
+msgid "difference.cardinality"
+msgstr "* Cardinality: {source} versus {target}"
+
+msgid "difference.valueSet"
+msgstr "* ValueSet: {source} versus {target}"
+
+msgid "difference.bindingStrength"
+msgstr "* Binding strength: {source} versus {target}"
+
+msgid "difference.new extension"
+msgstr "* New extension: {target}"
