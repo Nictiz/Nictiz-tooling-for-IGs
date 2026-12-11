@@ -1,0 +1,38 @@
+# Dutch-to-English translations for shared CSV mapping headers and cells.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Element"
+msgstr "Element"
+
+msgid "Differential"
+msgstr "Differential"
+
+msgid "Verschillen"
+msgstr "Differences"
+
+msgid "Opmerkingen"
+msgstr "Notes"
+
+msgid "Kardinaliteit"
+msgstr "Cardinality"
+
+msgid "Waardelijst"
+msgstr "ValueSet"
+
+msgid "Bindingssterkte"
+msgstr "Binding strength"
+
+msgid "Nieuwe extensie"
+msgstr "New extension"
+
+msgid "versus"
+msgstr "versus"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Actief"
+msgstr "Active"

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Command, InvalidArgumentError } = require('commander');
 const { IgConfig } = require('./ig-config');
+const { parsePo, translationFor } = require('./po');
 
 // Read logical CSV records, including quoted newlines and escaped quotes.
 class CsvParser {
@@ -122,8 +123,34 @@ class MappingXML {
     return result.join('');
   }
 
+  forLanguage(language, translations = new Map()) {
+    const translate = value => language === 'en' ? (translations.get(value) || value) : value;
+    const columns = [];
+    for (let column = 0; column < this.headers.length; column++) {
+      const current = this.headers[column].match(/^(.*?)\s*\((en|nl)\)$/);
+      const next = this.headers[column + 1]?.match(/^(.*?)\s*\((en|nl)\)$/);
+      if (current && next && current[2] !== next[2]) {
+        const index = current[2] === language ? column : column + 1;
+        columns.push({ index, header: (index === column ? current : next)[1].trim(), shared: false });
+        column++;
+      } else {
+        columns.push({ index: column, header: this.headers[column], shared: true });
+      }
+    }
+    const originalGroups = this.groups.flatMap((group, index) => Array(group.colspan).fill(index));
+    const groupHeaders = columns.map((column, index) => index === 0 ||
+      originalGroups[column.index] !== originalGroups[columns[index - 1].index]
+      ? this.groups[originalGroups[column.index]].name : '');
+    const mapping = new MappingXML(this.source, this.target, groupHeaders,
+      columns.map(column => column.shared ? translate(column.header) : column.header),
+      this.rows.map(row => columns.map(column => column.shared ? translate(row[column.index]) : row[column.index])));
+    // Keep element-link semantics even when the displayed header is translated.
+    mapping.elementColumns = columns.map(column => column.header.trim() === 'Element');
+    return mapping;
+  }
+
   #renderCellContent(value, column, artifact) {
-    if (this.headers[column].trim() === 'Element' && value.trim()) {
+    if ((this.elementColumns?.[column] ?? (this.headers[column].trim() === 'Element')) && value.trim()) {
       const href = artifact.href.split('#')[0] + '#' + encodeURI(value.trim());
       return `<a href="${escapeXml(href)}">${escapeXml(value)}</a>`;
     } else {
@@ -199,15 +226,20 @@ class MappingGenerator {
   generate() {
     const { files, outputFolder } = this;
     const { canonicalBase } = new IgConfig();
+    const translations = new Map(parsePo(fs.readFileSync(path.join(__dirname, 'translations', 'csv-to-mapping-xml.en.po'), 'utf8'))
+      .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
+      .map(entry => [entry.msgid, translationFor(entry)]));
     // Validate all files and output names before writing anything.
     const outputs = new Map();
     for (const file of files) {
       try {
-        const mapping = MappingXML.fromCsv(fs.readFileSync(file, 'utf8'), canonicalBase);
-        const filename = `${path.parse(file).name}.xml`;
-        const key = filename.toLowerCase();
-        if (outputs.has(key)) throw new Error(`Duplicate output ${filename} (also produced by ${outputs.get(key).file})`);
-        outputs.set(key, { filename, xml: mapping.toXml(), file });
+        const mappingXml = MappingXML.fromCsv(fs.readFileSync(file, 'utf8'), canonicalBase);
+        for (const language of ['en', 'nl']) {
+          const filename = `${path.parse(file).name}-${language}.xml`;
+          const key = filename.toLowerCase();
+          if (outputs.has(key)) throw new Error(`Duplicate output ${filename} (also produced by ${outputs.get(key).file})`);
+          outputs.set(key, { filename, xml: mappingXml.forLanguage(language, translations).toXml(), file });
+        }
       } catch (error) { throw new Error(`${file}: ${error.message}`); }
     }
     fs.mkdirSync(outputFolder, { recursive: true });
