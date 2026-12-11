@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Command, InvalidArgumentError } = require('commander');
 const { IgConfig } = require('./ig-config');
-const { parsePo, translationFor } = require('./po');
+const { loadCatalog } = require('./po');
 
 // Read logical CSV records, including quoted newlines and escaped quotes.
 class CsvParser {
@@ -127,12 +127,12 @@ class MappingXML {
     return result.join('');
   }
 
-  #translate(value, language, translations, sourceLanguage) {
-    return language !== sourceLanguage ? (translations.get(value) || value) : value;
+  #translate(value, translations) {
+    return translations.get(value) || value;
   }
 
   #translateContent(language, sourceLanguage, translations) {
-    const translate = value => this.#translate(value, language, translations, sourceLanguage);
+    const translate = value => this.#translate(value, translations);
     const taggedHeader = header => header?.match(/^(.*?)\s*\(([a-z]{2,3}(?:-[A-Za-z0-9]+)*)\)$/);
     const originalGroups = this.groups.flatMap((group, index) => Array(group.colspan).fill(index));
     const columns = [];
@@ -196,7 +196,8 @@ class MappingXML {
   }
 
   #renderXml(language, sourceLanguage, translations) {
-    const translate = value => this.#translate(value, language, translations, sourceLanguage);
+    const fallback = loadCatalog(path.join(__dirname, 'translations', 'csv-to-mapping-xml.en.po'));
+    const translate = value => translations.get(value) || fallback.get(value) || value;
     const { source, target, headers, rows } = this;
     const columnClasses = this.groups.flatMap(group => Array(group.colspan).fill(this.#headerClass(group, true)));
     const columnArtifacts = this.groups.flatMap(group =>
@@ -214,10 +215,10 @@ class MappingXML {
   <body>
     <h3>${title}</h3>
     <div class="table-wrap">
-      <strong>${escapeXml(translate('Mappingcontext'))}</strong>
+      <strong>${escapeXml(translate('mapping.context'))}</strong>
       <ul>
-        <li><strong>${escapeXml(translate('Bronartefact'))}:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
-        <li><strong>${escapeXml(translate('Doelartefact'))}:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
+        <li><strong>${escapeXml(translate('mapping.sourceArtifact'))}:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
+        <li><strong>${escapeXml(translate('mapping.targetArtifact'))}:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
       </ul>
     </div>
     <div class="table-wrap">
@@ -253,16 +254,17 @@ class MappingGenerator {
         throw new Error('Expected language tags in parameters.i18n-default-lang and parameters.i18n-lang');
       }
     }
+    const catalogFor = language => loadCatalog(path.join(__dirname, 'translations', `csv-to-mapping-xml.${language}.po`));
+    const sourceCatalog = catalogFor(sourceLanguage);
     const catalogs = new Map(languages.map(language => {
-      const filename = path.join(__dirname, 'translations', `csv-to-mapping-xml.${language}.po`);
-      const entries = language !== sourceLanguage && fs.existsSync(filename)
-        ? parsePo(fs.readFileSync(filename, 'utf8')) : [];
-      // Each catalog declares the language of its msgid strings.
-      const metadata = entries.find(entry => entry.msgid === '')?.msgstr || '';
-      const source = metadata.match(/^X-Source-Language:\s*(\S+)/m)?.[1];
-      return [language, new Map(source === sourceLanguage ? entries
-        .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
-        .map(entry => [entry.msgid, translationFor(entry)]) : [])];
+      const targetCatalog = catalogFor(language);
+      const translations = new Map([...catalogFor('en'), ...targetCatalog]);
+      if (language !== sourceLanguage) {
+        for (const [key, value] of sourceCatalog) {
+          if (targetCatalog.has(key)) translations.set(value, targetCatalog.get(key));
+        }
+      }
+      return [language, translations];
     }));
     return { sourceLanguage, languages, catalogs };
   }
@@ -281,7 +283,7 @@ class MappingGenerator {
           const filename = `${path.parse(file).name}-${language}.xml`;
           const key = filename.toLowerCase();
           if (outputs.has(key)) throw new Error(`Duplicate output ${filename} (also produced by ${outputs.get(key).file})`);
-          outputs.set(key, { filename, xml: mappingXml.toXml(language, catalogs.get(language), sourceLanguage), file });
+          outputs.set(key, { filename, xml: mappingXml.toXml(language, sourceLanguage, catalogs.get(language)), file });
         }
       } catch (error) { throw new Error(`${file}: ${error.message}`); }
     }

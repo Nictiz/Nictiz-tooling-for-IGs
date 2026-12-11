@@ -1,28 +1,28 @@
-msgid "Differential"
+msgid "group.differential"
 msgstr "Differential"
 
-msgid "Element"
+msgid "column.element"
 msgstr "Element"
 
-msgid "Differences"
+msgid "column.differences"
 msgstr "Verschillen"
 
-msgid "Notes"
+msgid "column.notes"
 msgstr "Opmerkingen"
 
-msgid "Cardinality"
+msgid "differenceLabel.cardinality"
 msgstr "Kardinaliteit"
 
-msgid "ValueSet"
+msgid "differenceLabel.valueSet"
 msgstr "Waardelijst"
 
-msgid "Binding strength"
+msgid "differenceLabel.bindingStrength"
 msgstr "Bindingssterkte"
 
-msgid "New extension"
+msgid "differenceLabel.newExtension"
 msgstr "Nieuwe extensie"
 
-msgid "versus"
+msgid "comparison.versus"
 msgstr "versus"
 
 msgid "difference.cardinality"
@@ -34,5 +34,5 @@ msgstr "* Waardelijst: {source} versus {target}"
 msgid "difference.bindingStrength"
 msgstr "* Bindingssterkte: {source} versus {target}"
 
-msgid "difference.new extension"
+msgid "difference.newExtension"
 msgstr "* Nieuwe extensie: {target}"

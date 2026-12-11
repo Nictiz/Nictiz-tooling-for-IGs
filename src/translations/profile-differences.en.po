@@ -1,13 +1,13 @@
-msgid "Element"
+msgid "column.element"
 msgstr "Element"
 
-msgid "Differential"
+msgid "group.differential"
 msgstr "Differential"
 
-msgid "Differences"
+msgid "column.differences"
 msgstr "Differences"
 
-msgid "Notes"
+msgid "column.notes"
 msgstr "Notes"
 
 msgid "difference.cardinality"
@@ -19,5 +19,5 @@ msgstr "* ValueSet: {source} versus {target}"
 msgid "difference.bindingStrength"
 msgstr "* Binding strength: {source} versus {target}"
 
-msgid "difference.new extension"
+msgid "difference.newExtension"
 msgstr "* New extension: {target}"

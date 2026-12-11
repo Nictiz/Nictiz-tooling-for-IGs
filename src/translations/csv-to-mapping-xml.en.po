@@ -1,48 +1,43 @@
-# Dutch-to-English translations for shared CSV mapping headers and cells.
-msgid ""
-msgstr ""
-"Content-Type: text/plain; charset=UTF-8\n"
-"Language: en\n"
-"X-Source-Language: nl\n"
+# Translations for csv-to-mapping-xml.
 
-msgid "Mappingcontext"
+msgid "mapping.context"
 msgstr "Mapping Context"
 
-msgid "Bronartefact"
+msgid "mapping.sourceArtifact"
 msgstr "Source artifact"
 
-msgid "Doelartefact"
+msgid "mapping.targetArtifact"
 msgstr "Target artifact"
 
-msgid "Element"
+msgid "column.element"
 msgstr "Element"
 
-msgid "Differential"
+msgid "group.differential"
 msgstr "Differential"
 
-msgid "Verschillen"
+msgid "column.differences"
 msgstr "Differences"
 
-msgid "Opmerkingen"
+msgid "column.notes"
 msgstr "Notes"
 
-msgid "Kardinaliteit"
+msgid "differenceLabel.cardinality"
 msgstr "Cardinality"
 
-msgid "Waardelijst"
+msgid "differenceLabel.valueSet"
 msgstr "ValueSet"
 
-msgid "Bindingssterkte"
+msgid "differenceLabel.bindingStrength"
 msgstr "Binding strength"
 
-msgid "Nieuwe extensie"
+msgid "differenceLabel.newExtension"
 msgstr "New extension"
 
-msgid "versus"
+msgid "comparison.versus"
 msgstr "versus"
 
-msgid "Status"
+msgid "column.status"
 msgstr "Status"
 
-msgid "Actief"
+msgid "status.active"
 msgstr "Active"

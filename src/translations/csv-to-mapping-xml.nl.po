@@ -1,0 +1,43 @@
+# Translations for csv-to-mapping-xml.
+
+msgid "mapping.context"
+msgstr "Mapping-context"
+
+msgid "mapping.sourceArtifact"
+msgstr "Van artefact"
+
+msgid "mapping.targetArtifact"
+msgstr "Naar artefact"
+
+msgid "column.element"
+msgstr "Element"
+
+msgid "group.differential"
+msgstr "Differential"
+
+msgid "column.differences"
+msgstr "Verschillen"
+
+msgid "column.notes"
+msgstr "Opmerkingen"
+
+msgid "differenceLabel.cardinality"
+msgstr "Kardinaliteit"
+
+msgid "differenceLabel.valueSet"
+msgstr "Waardelijst"
+
+msgid "differenceLabel.bindingStrength"
+msgstr "Bindingssterkte"
+
+msgid "differenceLabel.newExtension"
+msgstr "Nieuwe extensie"
+
+msgid "comparison.versus"
+msgstr "versus"
+
+msgid "column.status"
+msgstr "Status"
+
+msgid "status.active"
+msgstr "Actief"

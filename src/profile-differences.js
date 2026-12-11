@@ -28,7 +28,7 @@ class ComparisonReportI18n {
       }
     }
     this.templates = new Map([...ComparisonReportI18n.#defaultTemplates].map(([key, fallback]) => {
-      const template = this.translate(`difference.${key}`, this.base, fallback);
+      const template = this.translate(`difference.${key === 'new extension' ? 'newExtension' : key}`, this.base, fallback);
       const fields = [...template.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]);
       const expected = key === 'new extension' ? ['target'] : ['source', 'target'];
       if (/[\r\n]/.test(template) || fields.length !== expected.length || expected.some(field => fields.filter(item => item === field).length !== 1)) {
@@ -41,7 +41,8 @@ class ComparisonReportI18n {
   }
 
   translate(value, language = this.base, fallback = value) {
-    return loadCatalog(path.join(__dirname, 'translations', `${language}.po`)).get(value) || fallback;
+    const catalogFor = lang => loadCatalog(path.join(__dirname, 'translations', `profile-differences.${lang}.po`));
+    return catalogFor(language).get(value) || (fallback !== value ? fallback : catalogFor('en').get(value) || fallback);
   }
 
   format(difference) {
@@ -227,12 +228,12 @@ class ProfileComparisonReport {
   }
 
   headers() {
-    return ['Element', 'Differences', 'Element'].map(value => this.language.translate(value))
-      .concat(this.language.languages.map(language => `${this.language.translate('Notes', language)} (${language})`));
+    return ['column.element', 'column.differences', 'column.element'].map(value => this.language.translate(value))
+      .concat(this.language.languages.map(language => `${this.language.translate('column.notes', language)} (${language})`));
   }
 
   groupHeaders() {
-    return [this.profileName, this.language.translate('Differential'), this.referencedProfileName, ...this.language.languages.map(() => '')];
+    return [this.profileName, this.language.translate('group.differential'), this.referencedProfileName, ...this.language.languages.map(() => '')];
   }
 
   static #link(name, canonical) {
