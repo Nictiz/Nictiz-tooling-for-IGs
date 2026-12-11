@@ -110,15 +110,14 @@ Usage:
 
     Options:
     --rebased-profiles <directory>  When given, create rebased profiles (af if their base definition was the related profile) in the specified directory.
-    --csv-reports <directory>       When given, create difference reports in CSV format in the specified directory. Existing CSV files will be overwritten, but manually added notes in the "Notes" column are retained.
-    --language <language>           Report language (repeatable; built in: en, nl; default: en)
+    --csv-reports <directory>       When given, create difference reports in CSV format in the specified directory. Reports use the configured base language and retain notes for all configured languages.
     --validator-jar <path>          Validator JAR (default: ../validator_cli.jar relative to the working directory)
     --snapshot-cache <directory>    Enable input profile snapshot caching in this directory
     --package-cache <directory>     FHIR package cache (default: "C:\\Users\\edelman_nict1\\.fhir\\packages")
     --ig <directory>                Additional folder for snapshot generation (repeatable). By default, the input folders are included. (default: [])
     -h, --help                      display help for command
 
-When creating CSV reports, the assumption is that they will be added to git; there's a column called "Notes"/"Opmerkingen" that can and should be used to document these changes. On subsequent runs, the script will detect if the content of these CSV files is out of date. These CSV files can be edited and visualized using the csv-to-mapping tool from this repo.
+When creating CSV reports, the assumption is that they will be added to git; notes columns document these changes in every configured language. `IgConfig` reads `parameters.i18n-default-lang` and `parameters.i18n-lang` from `sushi-config.yaml`. Column titles and difference text use the base language; each notes title uses its own language and a `(language)` suffix. Reports use filenames `map-<source>-<target>.csv`. On subsequent runs, the script will detect if the content of these CSV files is out of date. These CSV files can be edited and visualized using the csv-to-mapping tool from this repo. Complete difference templates live under `difference.*` keys in `src/translations/<language>.po`, with `{source}` and `{target}` placeholders (`{target}` only for new extensions). The same templates format and parse reports. Missing translations fall back to English; invalid templates and unrecognized or ambiguous difference text raise errors. Values such as identifiers and URLs are preserved verbatim.
 
 The last options all relate to snapshot generation. If the script needs to generate snapshots, it is strongly encouraged to use the `--snapshot-cache` option as this is a computationally expensive operation. A good folder in a typical IG repository would be to create a sub folder in the `temp` folder for this.
 
@@ -136,8 +135,10 @@ As for the CSV format:
 
 * The first two lines must each contain a Markdown link, `[DisplayName](https://canonical-url)`, identifying the source and target artifacts.
 * The third record supplies group headers: each nonempty cell starts a new group, spanning subsequent empty cells until the next group or the end of the columns. The first cell must name a group. Group names matching the source or target display name link to that artifact, including local URL conversion.
-* The fourth record supplies the actual column headers, preserved in order.
+* The fourth record supplies the actual column headers. Adjacent columns ending in `(en)` and `(nl)` form one bilingual column (in either order); each output selects its language and removes the suffix. All other columns appear in both outputs.
 * Data starts in the fifth record.
+
+Languages are read through `IgConfig` from `parameters.i18n-default-lang` (required CSV source language) and `parameters.i18n-lang` (one translation language or a list) in `sushi-config.yaml`. Each CSV produces `<name>-<language>.xml` for the source and every distinct translation language. Adjacent columns tagged with different language codes, such as `(nl)`, `(en)` and `(fr)`, within one group form language variants of a column. The matching variant is used directly; otherwise the source-language variant is translated. Shared column headers and cells use bundled `src/translations/csv-to-mapping-xml.<language>.po` catalogs, whose `X-Source-Language` metadata must match the configured source language. The bundled English catalog translates Dutch `msgid` values to English `msgstr` values. Translations match entire headers or cells; missing catalogs, missing entries, or empty translations keep the original text. Explicit language columns are used as supplied.
 
 Both header rows are written to the XML table. Quoted commas, escaped quotes, multiline cells, and UTF-8 are supported. Lines beginning with `* ` or `- ` render as HTML bullet lists; other cell content is escaped text with line breaks. Every column named `Element` will be rendered as links to the source artifact. Other columns render as text; general Markdown and raw HTML are not interpreted.
 
