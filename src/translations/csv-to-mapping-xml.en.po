@@ -5,6 +5,15 @@ msgstr ""
 "Language: en\n"
 "X-Source-Language: nl\n"
 
+msgid "Mappingcontext"
+msgstr "Mapping Context"
+
+msgid "Bronartefact"
+msgstr "Source artifact"
+
+msgid "Doelartefact"
+msgstr "Target artifact"
+
 msgid "Element"
 msgstr "Element"
 

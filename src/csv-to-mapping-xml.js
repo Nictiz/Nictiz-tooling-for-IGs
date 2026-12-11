@@ -102,7 +102,11 @@ class MappingXML {
     );
   }
 
-  renderCell(value) {
+  toXml(language, sourceLanguage, translations = new Map()) {
+    return this.#translateContent(language, sourceLanguage, translations).#renderXml(language, sourceLanguage, translations);
+  }
+
+  #renderCell(value) {
     const lines = value.replace(/\r\n?/g, '\n').split('\n');
     const result = [];
     let inList = false;
@@ -123,8 +127,12 @@ class MappingXML {
     return result.join('');
   }
 
-  forLanguage(language, translations = new Map(), sourceLanguage = 'nl') {
-    const translate = value => language !== sourceLanguage ? (translations.get(value) || value) : value;
+  #translate(value, language, translations, sourceLanguage) {
+    return language !== sourceLanguage ? (translations.get(value) || value) : value;
+  }
+
+  #translateContent(language, sourceLanguage, translations) {
+    const translate = value => this.#translate(value, language, translations, sourceLanguage);
     const taggedHeader = header => header?.match(/^(.*?)\s*\(([a-z]{2,3}(?:-[A-Za-z0-9]+)*)\)$/);
     const originalGroups = this.groups.flatMap((group, index) => Array(group.colspan).fill(index));
     const columns = [];
@@ -152,8 +160,10 @@ class MappingXML {
       originalGroups[column.index] !== originalGroups[columns[index - 1].index]
       ? this.groups[originalGroups[column.index]].name : '');
     const mapping = new MappingXML(this.source, this.target, groupHeaders,
-      columns.map(column => column.shared ? translate(column.header) : column.header),
-      this.rows.map(row => columns.map(column => column.shared ? translate(row[column.index]) : row[column.index])));
+      columns.map(column => column.header),
+      this.rows.map(row => columns.map(column => row[column.index])));
+    mapping.headers = mapping.headers.map((header, index) => columns[index].shared ? translate(header) : header);
+    mapping.rows = mapping.rows.map(row => row.map((value, index) => columns[index].shared ? translate(value) : value));
     // Keep element-link semantics even when the displayed header is translated.
     mapping.elementColumns = columns.map(column => column.header.trim() === 'Element');
     return mapping;
@@ -164,7 +174,7 @@ class MappingXML {
       const href = artifact.href.split('#')[0] + '#' + encodeURI(value.trim());
       return `<a href="${escapeXml(href)}">${escapeXml(value)}</a>`;
     } else {
-      return this.renderCell(value);
+      return this.#renderCell(value);
     }
   }
 
@@ -185,7 +195,8 @@ class MappingXML {
     }).join('');
   }
 
-  toXml() {
+  #renderXml(language, sourceLanguage, translations) {
+    const translate = value => this.#translate(value, language, translations, sourceLanguage);
     const { source, target, headers, rows } = this;
     const columnClasses = this.groups.flatMap(group => Array(group.colspan).fill(this.#headerClass(group, true)));
     const columnArtifacts = this.groups.flatMap(group =>
@@ -203,10 +214,10 @@ class MappingXML {
   <body>
     <h3>${title}</h3>
     <div class="table-wrap">
-      <strong>Mapping Context</strong>
+      <strong>${escapeXml(translate('Mappingcontext'))}</strong>
       <ul>
-        <li><strong>Source artifact:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
-        <li><strong>Target artifact:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
+        <li><strong>${escapeXml(translate('Bronartefact'))}:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
+        <li><strong>${escapeXml(translate('Doelartefact'))}:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
       </ul>
     </div>
     <div class="table-wrap">
@@ -270,7 +281,7 @@ class MappingGenerator {
           const filename = `${path.parse(file).name}-${language}.xml`;
           const key = filename.toLowerCase();
           if (outputs.has(key)) throw new Error(`Duplicate output ${filename} (also produced by ${outputs.get(key).file})`);
-          outputs.set(key, { filename, xml: mappingXml.forLanguage(language, catalogs.get(language), sourceLanguage).toXml(), file });
+          outputs.set(key, { filename, xml: mappingXml.toXml(language, catalogs.get(language), sourceLanguage), file });
         }
       } catch (error) { throw new Error(`${file}: ${error.message}`); }
     }
