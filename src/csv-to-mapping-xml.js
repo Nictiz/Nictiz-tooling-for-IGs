@@ -208,32 +208,26 @@ class MappingXML {
     }).join('\n');
     return `<?xml version="1.0" encoding="utf-8"?>
 <div xmlns="http://www.w3.org/1999/xhtml">
-  <head>
-    <meta http-equiv="Content-Type" content="application/xhtml+xml; charset=UTF-8" />
-    <title>${title}</title>
-  </head>
-  <body>
-    <h3>${title}</h3>
-    <div class="table-wrap">
-      <strong>${escapeXml(translate('mapping.context'))}</strong>
-      <ul>
-        <li><strong>${escapeXml(translate('mapping.sourceArtifact'))}:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
-        <li><strong>${escapeXml(translate('mapping.targetArtifact'))}:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
-      </ul>
-    </div>
-    <div class="table-wrap">
-      <table summary="${title}">
-        <caption>${title}</caption>
-        <thead>
-          <tr>${this.#renderGroupHeaders()}</tr>
-          <tr>${headers.map((header, column) => `<th class="${columnClasses[column]}">${escapeXml(header)}</th>`).join('')}</tr>
-        </thead>
-        <tbody>
+  <h3>${title}</h3>
+  <div class="table-wrap">
+    <strong>${escapeXml(translate('mapping.context'))}</strong>
+    <ul>
+      <li><strong>${escapeXml(translate('mapping.sourceArtifact'))}:</strong> <a href="${escapeXml(source.href)}">${escapeXml(source.name)}</a></li>
+      <li><strong>${escapeXml(translate('mapping.targetArtifact'))}:</strong> <a href="${escapeXml(target.href)}">${escapeXml(target.name)}</a></li>
+    </ul>
+  </div>
+  <div class="table-wrap">
+    <table summary="${title}">
+      <caption>${title}</caption>
+      <thead>
+        <tr>${this.#renderGroupHeaders()}</tr>
+        <tr>${headers.map((header, column) => `<th class="${columnClasses[column]}">${escapeXml(header)}</th>`).join('')}</tr>
+      </thead>
+      <tbody>
 ${body}
-        </tbody>
-      </table>
-    </div>
-  </body>
+      </tbody>
+    </table>
+  </div>
 </div>
 `;
   }
