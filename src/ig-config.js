@@ -6,9 +6,10 @@ class IgConfig {
   #canonicalBase;
   #adProject;
   #dependencies;
+  #parameters;
 
   constructor() {
-    const configPath = path.resolve("sushi-config.yaml");
+    const configPath = path.resolve('sushi-config.yaml');
 
     if (!fs.existsSync(configPath)) {
       console.error(`Config file not found: ${configPath}`);
@@ -21,6 +22,7 @@ class IgConfig {
     try {
       const text = fs.readFileSync(configPath, "utf8");
       const config = YAML.parse(text);
+      this.#parameters = config.parameters || {};
 
       if (!("canonical" in config)) {
         console.error("The canonical of this IG is not defined in sushi-config.yaml!");
@@ -46,6 +48,7 @@ class IgConfig {
     get canonicalBase() { return this.#canonicalBase; }
     get adProject() { return this.#adProject; }
     get dependencies() { return this.#dependencies; }
+    get parameters() { return this.#parameters; }
 
     get formattedDependencies() {
       return Object.entries(this.dependencies).map(([id, dependency]) => {

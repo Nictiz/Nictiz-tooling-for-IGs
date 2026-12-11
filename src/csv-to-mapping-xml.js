@@ -123,21 +123,31 @@ class MappingXML {
     return result.join('');
   }
 
-  forLanguage(language, translations = new Map()) {
-    const translate = value => language === 'en' ? (translations.get(value) || value) : value;
+  forLanguage(language, translations = new Map(), sourceLanguage = 'nl') {
+    const translate = value => language !== sourceLanguage ? (translations.get(value) || value) : value;
+    const taggedHeader = header => header?.match(/^(.*?)\s*\(([a-z]{2,3}(?:-[A-Za-z0-9]+)*)\)$/);
+    const originalGroups = this.groups.flatMap((group, index) => Array(group.colspan).fill(index));
     const columns = [];
     for (let column = 0; column < this.headers.length; column++) {
-      const current = this.headers[column].match(/^(.*?)\s*\((en|nl)\)$/);
-      const next = this.headers[column + 1]?.match(/^(.*?)\s*\((en|nl)\)$/);
-      if (current && next && current[2] !== next[2]) {
-        const index = current[2] === language ? column : column + 1;
-        columns.push({ index, header: (index === column ? current : next)[1].trim(), shared: false });
-        column++;
+      const current = taggedHeader(this.headers[column]);
+      const variants = new Map();
+      let end = column;
+      if (current) {
+        variants.set(current[2], { index: column, header: current[1].trim() });
+        while (end + 1 < this.headers.length && originalGroups[end + 1] === originalGroups[column]) {
+          const next = taggedHeader(this.headers[end + 1]);
+          if (!next || variants.has(next[2])) break;
+          variants.set(next[2], { index: ++end, header: next[1].trim() });
+        }
+      }
+      if (variants.size > 1) {
+        const selected = variants.get(language) || variants.get(sourceLanguage) || variants.values().next().value;
+        columns.push({ ...selected, shared: !variants.has(language) && variants.has(sourceLanguage) });
+        column = end;
       } else {
         columns.push({ index: column, header: this.headers[column], shared: true });
       }
     }
-    const originalGroups = this.groups.flatMap((group, index) => Array(group.colspan).fill(index));
     const groupHeaders = columns.map((column, index) => index === 0 ||
       originalGroups[column.index] !== originalGroups[columns[index - 1].index]
       ? this.groups[originalGroups[column.index]].name : '');
@@ -223,22 +233,44 @@ class MappingGenerator {
     this.outputFolder = outputFolder;
   }
 
+  #loadLanguages(parameters) {
+    const sourceLanguage = parameters['i18n-default-lang'];
+    const additionalLanguages = parameters['i18n-lang'] ?? [];
+    const languages = [...new Set([sourceLanguage, ...(Array.isArray(additionalLanguages) ? additionalLanguages : [additionalLanguages])])];
+    for (const language of languages) {
+      if (typeof language !== 'string' || !/^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(language)) {
+        throw new Error('Expected language tags in parameters.i18n-default-lang and parameters.i18n-lang');
+      }
+    }
+    const catalogs = new Map(languages.map(language => {
+      const filename = path.join(__dirname, 'translations', `csv-to-mapping-xml.${language}.po`);
+      const entries = language !== sourceLanguage && fs.existsSync(filename)
+        ? parsePo(fs.readFileSync(filename, 'utf8')) : [];
+      // Each catalog declares the language of its msgid strings.
+      const metadata = entries.find(entry => entry.msgid === '')?.msgstr || '';
+      const source = metadata.match(/^X-Source-Language:\s*(\S+)/m)?.[1];
+      return [language, new Map(source === sourceLanguage ? entries
+        .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
+        .map(entry => [entry.msgid, translationFor(entry)]) : [])];
+    }));
+    return { sourceLanguage, languages, catalogs };
+  }
+
   generate() {
     const { files, outputFolder } = this;
-    const { canonicalBase } = new IgConfig();
-    const translations = new Map(parsePo(fs.readFileSync(path.join(__dirname, 'translations', 'csv-to-mapping-xml.en.po'), 'utf8'))
-      .filter(entry => entry.msgid && !entry.msgctxt && !entry.comments.some(comment => /^#,.*\bfuzzy\b/.test(comment)))
-      .map(entry => [entry.msgid, translationFor(entry)]));
+    const { canonicalBase, parameters } = new IgConfig();
+    const { sourceLanguage, languages, catalogs } = this.#loadLanguages(parameters);
+
     // Validate all files and output names before writing anything.
     const outputs = new Map();
     for (const file of files) {
       try {
         const mappingXml = MappingXML.fromCsv(fs.readFileSync(file, 'utf8'), canonicalBase);
-        for (const language of ['en', 'nl']) {
+        for (const language of languages) {
           const filename = `${path.parse(file).name}-${language}.xml`;
           const key = filename.toLowerCase();
           if (outputs.has(key)) throw new Error(`Duplicate output ${filename} (also produced by ${outputs.get(key).file})`);
-          outputs.set(key, { filename, xml: mappingXml.forLanguage(language, translations).toXml(), file });
+          outputs.set(key, { filename, xml: mappingXml.forLanguage(language, catalogs.get(language), sourceLanguage).toXml(), file });
         }
       } catch (error) { throw new Error(`${file}: ${error.message}`); }
     }
