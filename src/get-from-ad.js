@@ -52,7 +52,7 @@ class ArtDecorDownloader {
     const resources = this.#useCachedResource(this.cacheByCanonical.get(url.toString()), "ValueSet");
     if (resources !== null) return resources;
     
-    return this.#search("ValueSet", { url: url.toString() });
+    return this.#search("ValueSet", { url: url.toString() }, this.cacheByCanonical.get(url.toString()));
   }
 
   async getLogicalModel(adId) {
@@ -72,7 +72,7 @@ class ArtDecorDownloader {
     const url = new URL(`${this.serverSourceUrl}/fhir/4.0/${this.adProject}/StructureDefinition/${encodeURIComponent(id)}`);
     url.searchParams.set("language", "en-US");
     url.searchParams.set("_format", "json");
-    return this.#request("StructureDefinition", url, false);
+    return this.#request("StructureDefinition", url, false, cached);
   }
 
   #loadCache() {
@@ -102,9 +102,7 @@ class ArtDecorDownloader {
       const loading = (async () => {
         const url = new URL(`${this.serverSourceUrl}/exist/apps/api/${operation}`);
         url.searchParams.set("prefix", this.adProject);
-        const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
-        if (!response.ok) throw new Error(`Couldn't load ART-DECOR ${operation}: HTTP ${response.status} ${response.statusText}`);
-        const body = await response.json();
+        const body = await this.#fetchJson(url.toString(), "application/json");
 
         const indexEntries = value => {
           if (!value || typeof value !== "object") return;
@@ -129,6 +127,10 @@ class ArtDecorDownloader {
         };
         indexEntries(body);
       })().catch(error => {
+        if (this.#allowsCacheFallback(error)) {
+          console.warn(`Couldn't load ART-DECOR ${operation} metadata, "${error.message}"; attempting artifact download without freshness verification`);
+          return;
+        }
         this.#stateLoads.delete(operation);
         throw error;
       });
@@ -137,13 +139,13 @@ class ArtDecorDownloader {
     await this.#stateLoads.get(operation);
   }
   
-  #useCachedResource(cached, resourceType) {
+  #useCachedResource(cached, resourceType, fallback = false) {
     const historyDate = cached && this.adEffectiveDates.get(cached.identifier);
     const datasets = cached && resourceType === "StructureDefinition"
       ? this.#getDatasetState(cached.identifier) : undefined;
     const datasetsMatch = resourceType !== "StructureDefinition" ||
       (datasets && JSON.stringify(cached.sourceDatasets) === JSON.stringify(datasets));
-    if (cached && historyDate && cached.date === historyDate && datasetsMatch) {
+    if (cached && (fallback || (historyDate && cached.date === historyDate && datasetsMatch))) {
       const requestKey = `cache:${cached.filePath}`;
       if (this.#completedRequests.has(requestKey)) return [];
       try {
@@ -156,6 +158,7 @@ class ArtDecorDownloader {
           fs.copyFileSync(cached.filePath, outputFile);
         }
         this.#completedRequests.add(requestKey);
+        if (fallback) console.warn(`Using cached ${resourceType}; it may be outdated`);
         console.log(`Copied cached ${resourceType} to ${outputFile}`);
         return [resource];
       } catch (error) {
@@ -186,34 +189,53 @@ class ArtDecorDownloader {
    *
    * Identical searches (regardless of parameter order) are skipped
    * while pending and after success. Errors during fetching, response processing,
-   * or writing are logged and return an empty array; failed searches can be retried.
+   * or writing are logged. A 30-second timeout or HTTP status >=502 can fall back
+   * to the supplied cached artifact; other failures return an empty array.
+   * Failed searches can be retried.
    *
    * @param {string} resourceType FHIR resource type present in resourceFolders.
    * @param {Object.<string, string>} [parameters={}] FHIR search parameters;
    *   _format is always set to json.
+   * @param {Object} [cached] Cache index entry for the requested artifact, including
+   *   its filePath; used as a fallback even if its freshness cannot be verified.
    * @returns {Promise<Array<Object>>} Written resources, or an empty array for
    *   no matches, a skipped search, or a handled error.
    */
-  async #search(resourceType, parameters = {}) {
+  async #search(resourceType, parameters = {}, cached) {
     const searchUrl = new URL(`${this.serverSourceUrl}/fhir/4.0/${this.adProject}/${resourceType}`);
     searchUrl.search = new URLSearchParams(parameters).toString();
     searchUrl.searchParams.set("_format", "json");
     searchUrl.searchParams.sort();
-    return this.#request(resourceType, searchUrl, true);
+    return this.#request(resourceType, searchUrl, true, cached);
   }
 
-  async #request(resourceType, url, isSearch) {
+  /**
+   * Downloads a FHIR resource either by direct GET or using a search operation,
+   * normalizes resource languages, and writes matching resources to their output
+   * folders. Successful downloads update the cache when configured. Search 
+   * includes and outcomes are ignored; pagination links are not followed.
+   *
+   * Requests for the same URL are skipped while pending and after success.
+   * Errors are logged. Only a 30-second timeout or HTTP status >=502 permits
+   * copying the supplied cached artifact without verifying its freshness.
+   * Failed downloads remain eligible for retry.
+   *
+   * @param {string} resourceType Expected FHIR resource type in resourceFolders.
+   * @param {URL} url Artifact or search endpoint, including query parameters.
+   * @param {boolean} isSearch Whether to expect a Bundle rather than a resource.
+   * @param {Object} [cached] Cache index entry for the requested artifact,
+   *   including its filePath; used only for eligible download failures.
+   * @returns {Promise<Array<Object>>} Downloaded or cached resources written to
+   *   output, or an empty array for no matches, a skipped request, or a failure
+   *   without a usable cache fallback.
+   */
+  async #request(resourceType, url, isSearch, cached) {
     const requestKey = url.toString();
     if (this.#completedRequests.has(requestKey) || this.#pendingRequests.has(requestKey)) return [];
     this.#pendingRequests.add(requestKey);
 
     try {
-      const response = await fetch(requestKey, {
-        headers: { "Accept": "application/fhir+json, application/json; fhirVersion=4.0" }
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      
-      const body = await response.json();
+      const body = await this.#fetchJson(requestKey, "application/fhir+json, application/json; fhirVersion=4.0");
       const expectedType = isSearch ? "Bundle" : resourceType;
       if (body.resourceType !== expectedType) {
         throw new Error(`Expected ${expectedType}, got ${body.resourceType ?? "unknown resource"}`);
@@ -238,10 +260,30 @@ class ArtDecorDownloader {
       return resources;
     } catch (error) {
       console.warn(`Couldn't download ${resourceType} from ART-DECOR with url ${url.toString()}, "${error.message}"`);
+      if (this.#allowsCacheFallback(error)) {
+        const resources = this.#useCachedResource(cached, resourceType, true);
+        if (resources !== null) return resources;
+      }
       return [];
     } finally {
       this.#pendingRequests.delete(requestKey);
     }
+  }
+
+  #allowsCacheFallback(error) {
+    return error.name === "TimeoutError" || error.status >= 502;
+  }
+
+  async #fetchJson(url, accept) {
+    const response = await fetch(url, {
+      headers: { Accept: accept }, signal: AbortSignal.timeout(30_000)
+    });
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status} ${response.statusText}`);
+      error.status = response.status;
+      throw error;
+    }
+    return response.json();
   }
 
   #cacheResource(resource, outputFile) {
