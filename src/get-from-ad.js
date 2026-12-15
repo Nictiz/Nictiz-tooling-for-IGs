@@ -189,7 +189,8 @@ class ArtDecorDownloader {
    *
    * Identical searches (regardless of parameter order) are skipped
    * while pending and after success. Errors during fetching, response processing,
-   * or writing are logged. A 30-second timeout or HTTP status >=502 can fall back
+   * or writing are logged. A refused connection, 30-second timeout, or HTTP
+   * status >=502 can fall back
    * to the supplied cached artifact; other failures return an empty array.
    * Failed searches can be retried.
    *
@@ -216,7 +217,8 @@ class ArtDecorDownloader {
    * includes and outcomes are ignored; pagination links are not followed.
    *
    * Requests for the same URL are skipped while pending and after success.
-   * Errors are logged. Only a 30-second timeout or HTTP status >=502 permits
+   * Errors are logged. Only a refused connection, 30-second timeout, or HTTP
+   * status >=502 permits
    * copying the supplied cached artifact without verifying its freshness.
    * Failed downloads remain eligible for retry.
    *
@@ -271,12 +273,15 @@ class ArtDecorDownloader {
   }
 
   #allowsCacheFallback(error) {
-    return error.name === "TimeoutError" || error.status >= 502;
+    return error.name === "TimeoutError" || error.status >= 502 ||
+      error.code === "ECONNREFUSED" ||
+      (error.cause && this.#allowsCacheFallback(error.cause)) ||
+      (error instanceof AggregateError && error.errors.some(cause => this.#allowsCacheFallback(cause)));
   }
 
   async #fetchJson(url, accept) {
     const response = await fetch(url, {
-      headers: { Accept: accept }, signal: AbortSignal.timeout(30_000)
+      headers: { Accept: accept }, signal: AbortSignal.timeout(90_000)
     });
     if (!response.ok) {
       const error = new Error(`HTTP ${response.status} ${response.statusText}`);
