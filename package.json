@@ -1,6 +1,6 @@
 {
   "name": "Nictiz-tooling-for-IGs",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Tools for working with IGs within Nictiz",
   "bin": {
     "csv-to-mapping": "src/csv-to-mapping-xml.js",
