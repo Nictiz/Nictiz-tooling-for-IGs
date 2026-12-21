@@ -492,19 +492,21 @@ ${rows}
         if (this.templateVersion == "v1") {
           statement.source = [{ display: source }];
         } else {
-          statement.source = source.split(",")
-            .map(source => {
-              const ref = this.sources[source.trim()];
-              return {
-                "reference": ref.url,
-                "display": ref.name + " " + ref.version
-              }
-            })
+          const sources = source.split(",").map(source => source.trim());
+          statement.reference = sources.map(source => this.sources[source].url);
+          statement._reference = sources.map(source => {
+            return {
+              "extension": [
+                {
+                  "url":  "http://hl7.org/fhir/StructureDefinition/originalText",
+                  "valueString": this.sources[source].name + " " + this.sources[source].version
+                }
+              ]
+            }
+          })
         }
       }   
-
       statements.push(statement);
-    
     }
 
     return statements;
