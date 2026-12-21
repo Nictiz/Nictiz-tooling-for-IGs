@@ -79,7 +79,10 @@ ${rows}
         key: {
           ADId: "ART-DECOR-id",
           name: "Naam concept",
-          code: "Bouwblokcode"
+          code: "Bouwblokcode",
+          derivedFrom: "Afgeleid van generiek bouwblok",
+          derivedFromName: "Naam bovenliggend bouwblok",
+          derivedFromCode: "Code bovenliggend bouwblok"
         },
         title: {
           sources: "Bronnen"
@@ -94,7 +97,10 @@ ${rows}
         key: {
           ADId: "ART-DECOR-id",
           name: "Concept name",
-          code: "Building block code"
+          code: "Building block code",
+          derivedFrom: "Derived from generic building block",
+          derivedFromName: "Name of parent building block",
+          derivedFromCode: "Code of parent building block"
         },
         title: {
           sources: "Sources"
@@ -232,6 +238,7 @@ ${rows}
     }
 
     this.sources = this.#getSources();
+    this.parents = this.#getParents();
     this.targetFolders = targetFolders;
     this.canonicalBase = canonicalBase;
   }
@@ -268,6 +275,9 @@ ${rows}
     let markdown = this.#convertKeyValueToMDDefinition(rows
       .filter(row => this.#cell(row, colField) != struct.key.ADId)
       .filter(row => this.#cell(row, colField) != struct.key.code)
+      .filter(row => this.#cell(row, colField) != struct.key.derivedFrom)
+      .filter(row => this.#cell(row, colField) != struct.key.derivedFromName)
+      .filter(row => this.#cell(row, colField) != struct.key.derivedFromCode)
       .filter(row => this.#cell(row, colField) != struct.col.field), // Empty rows are populated in the rows array with the title of the column
      colField, colDefinition);
 
@@ -276,6 +286,14 @@ ${rows}
       markdown += Object.entries(this.sources)
         .map(([key, value]) => `* [${value.name} ${value.version}](${value.url})${value.remarks ? " (" + value.remarks + ")" : ""}`)
         .join("\n");
+    }
+    if (Object.keys(this.parents).length) {
+      markdown += "\n\n" + struct.key.derivedFrom + "\n: "
+      markdown += Object.keys(this.parents).map(key => {
+        const info = this.parents[key][language];
+        return `[${info.name} (${key})](${info.url})`
+      }).join("\n\n")
+      markdown += "\n";
     }
 
     markdown += this.#convertBaseModelConsiderations(language);
@@ -349,6 +367,7 @@ ${rows}
       language: "nl",
       url: canonical,
       status: "active",
+      derivedFrom: Object.values(this.parents).map(parent => parent.requirementsCanonical),
       statement: this.#getStatements(canonical, buildingBlockCode)
     };
 
@@ -432,6 +451,10 @@ ${rows}
         parentKey = key.split(".").slice(0, -1).join(".");
       } else if (this.#cell(row, structNl.col.derivedFrom)) {
         parentKey = this.#cell(row, structNl.col.derivedFrom);
+        if (parentKey.includes("#")) {
+          let [ source, id ] = parentKey.split("#");
+          parentKey = this.parents[source]["requirementsCanonical"] + "#" + id;
+        }
       }
 
       let label = "";
@@ -570,6 +593,40 @@ ${rows}
     }
 
     return sources;
+  }
+
+  #getParents() {
+    if (this.templateVersion != "v2") return {};
+    const structNl = ExcelConvertor.structConcept[this.templateVersion]["nl"];
+    const structEn = ExcelConvertor.structConcept[this.templateVersion]["en"];
+    const rowsNl = this.#getRows(structNl.sheet);
+    const rowsEn = this.#getRows(structEn.sheet);
+    if (rowsNl == null || rowsEn == null) return {};
+
+    const rowsNameNl = rowsNl.filter(row => this.#cell(row, structNl.col.field) == structNl.key.derivedFromName);
+    const rowsNameEn = rowsEn.filter(row => this.#cell(row, structEn.col.field) == structEn.key.derivedFromName);
+    const rowsCodes = rowsEn.filter(row => this.#cell(row, structEn.col.field) == structEn.key.derivedFromCode);
+
+    if ((rowsNameEn.length != rowsCodes.length) || (rowsNameNl.length != rowsCodes.length)) {
+      throw new Error("Derived from names and codes don't match up");
+    }
+
+    let parents = {};
+    for (let i = 0; i < rowsNameNl.length; i++) {
+      parents[this.#cell(rowsCodes[i], structEn.col.description)] = {
+        "nl": {
+          "name": this.#cell(rowsNameNl[i], structNl.col.description),
+          "url": `https://ig.nictiz.nl/gbb/nl/${this.#cell(rowsNameEn[i], structEn.col.description)}`
+        },
+        "en": {
+          "name": this.#cell(rowsNameEn[i], structEn.col.description),
+          "url": `https://ig.nictiz.nl/gbb/en/${this.#cell(rowsNameEn[i], structEn.col.description)}`,
+        },
+        "requirementsCanonical": `http://ig.nictiz.nl/gbb/Requirements/${this.#cell(rowsNameEn[i], structEn.col.description)}`
+      }
+    }
+
+    return parents;
   }
 }
 
