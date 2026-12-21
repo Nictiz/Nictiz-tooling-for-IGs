@@ -1,5 +1,5 @@
 {
-  "name": "Nictiz-tooling-for-IGs",
+  "name": "nictiz-tooling-for-igs",
   "version": "0.3.4",
   "description": "Tools for working with IGs within Nictiz",
   "bin": {
